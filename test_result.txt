@@ -1,0 +1,73 @@
+> Task :compileJava
+> Task :processResources UP-TO-DATE
+> Task :classes
+> Task :compileTestJava
+> Task :processTestResources NO-SOURCE
+> Task :testClasses
+
+> Task :test
+
+LeaveHubTest > TEST-01 반차 신청·승인 PASSED
+
+LeaveHubTest > TEST-02 동시 승인에서 부서 최소 근무 인원 1/3 유지 PASSED
+
+LeaveHubTest > TEST-03 동시 승인에서 잔여 초과 차감 방지 PASSED
+
+LeaveHubTest > TEST-04 시간 중복 신청 거부 PASSED
+
+LeaveHubTest > TEST-05 차감 후 오류가 나면 전체 롤백 PASSED
+
+LeaveHubTest > TEST-06 승인 취소는 한 번만 복구 PASSED
+
+LeaveHubTest > TEST-07 권한 위반 PASSED
+
+LeaveHubTest > TEST-08 반려 PASSED
+
+LeaveHubTest > TEST-09 중복 부여 거부 PASSED
+
+LeaveHubTest > TEST-10 연말 정산 PASSED
+
+LeaveHubTest > TEST-11 중복 정산 거부 PASSED
+
+LeaveHubTest > TEST-12 잘못된 시간 거부 PASSED
+
+LeaveHubTest > TEST-13 잔여·정산 조회 PASSED
+
+LeaveHubTest > TEST-14 통계와 원본 합계 일치 PASSED
+
+LeaveHubTest > TEST-15 로그인 실패는 같은 문구 PASSED
+
+LeaveHubTest > TEST-16 DB 제약조건 위반 거부 PASSED
+
+LeaveHubTest > TEST-18 근무 인원은 시간대별로 판정 PASSED
+
+LeaveHubTest > TEST-19 같은 신청을 동시에 승인 PASSED
+
+LeaveHubTest > TEST-20 정산 조건 위반 PASSED
+
+LeaveHubTest > TEST-21 주말·공휴일·지난 날짜 거부 PASSED
+
+LeaveHubTest > TEST-22 휴가일이 지난 건은 취소·승인 거부 PASSED
+
+LeaveHubTest > TEST-23 잠금 대기 5초 초과 시 롤백 PASSED
+
+LeaveHubTest > TEST-24 근속연수별 자동 계산 PASSED
+
+LeaveHubTest > TEST-25 근속 1년 미만 부여 PASSED
+
+LeaveHubTest > TEST-26 신청 후 공휴일로 지정되면 승인 거부 PASSED
+
+LeaveHubTest > TEST-27 실제 교착 상태에서 자동 재시도로 승인 PASSED
+
+LeaveHubTest > TEST-28 SQL을 직접 실행해도 DB가 규칙 위반을 거부 PASSED
+
+LeaveHubTest > TEST-29 부서와 직원 등록 PASSED
+
+LeaveHubTest > TEST-30 부서를 옮겨도 과거 통계 유지 PASSED
+
+LeaveHubTest > TEST-31 옮길 수 없는 경우 거부 PASSED
+
+LeaveHubTest > 교착 상태는 최대 3회 재시도 PASSED
+
+BUILD SUCCESSFUL in 33s
+4 actionable tasks: 3 executed, 1 up-to-date

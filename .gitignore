@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.gradle/
+build/
+bin/
+.DS_Store
+.idea/
+.env
+
+# GitHub에 올리지 않음
+docs/DEMO.md
+_backup/

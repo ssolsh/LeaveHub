@@ -1,0 +1,212 @@
+BEGIN
+INSERT 0 100000
+ANALYZE
+ANALYZE
+PREPARE
+PREPARE
+PREPARE
+== [적용 후] QRY-10 승인 시 시간별 근무 인원 ==
+                                                                            QUERY PLAN                                                                             
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ GroupAggregate  (cost=11.40..11.47 rows=4 width=20) (actual time=2.272..2.275 rows=4 loops=1)
+   Group Key: h.h
+   Buffers: shared hit=62
+   InitPlan 1 (returns $0)
+     ->  Aggregate  (cost=1.50..1.51 rows=1 width=8) (actual time=0.005..0.005 rows=1 loops=1)
+           Buffers: shared hit=1
+           ->  Seq Scan on employee  (cost=0.00..1.48 rows=8 width=0) (actual time=0.002..0.004 rows=9 loops=1)
+                 Filter: ((department_id = 1) AND ((role)::text = 'EMPLOYEE'::text))
+                 Rows Removed by Filter: 23
+                 Buffers: shared hit=1
+   ->  Sort  (cost=9.89..9.90 rows=4 width=12) (actual time=2.260..2.261 rows=20 loops=1)
+         Sort Key: h.h, r.employee_id
+         Sort Method: quicksort  Memory: 25kB
+         Buffers: shared hit=61
+         ->  Nested Loop Left Join  (cost=0.15..9.86 rows=4 width=12) (actual time=2.226..2.245 rows=20 loops=1)
+               Join Filter: ((r.start_hour <= h.h) AND (r.end_hour > h.h))
+               Buffers: shared hit=61
+               ->  Function Scan on generate_series h  (cost=0.00..0.04 rows=4 width=4) (actual time=0.003..0.003 rows=4 loops=1)
+               ->  Materialize  (cost=0.14..9.75 rows=1 width=16) (actual time=0.555..0.559 rows=5 loops=4)
+                     Buffers: shared hit=61
+                     ->  Nested Loop  (cost=0.14..9.74 rows=1 width=16) (actual time=2.219..2.234 rows=5 loops=1)
+                           Join Filter: (e.employee_id = r.employee_id)
+                           Rows Removed by Join Filter: 18
+                           Buffers: shared hit=61
+                           ->  Index Scan using ex_request_overlap on leave_request r  (cost=0.14..8.16 rows=1 width=16) (actual time=2.211..2.218 rows=5 loops=1)
+                                 Index Cond: (leave_date = '2026-12-29'::date)
+                                 Buffers: shared hit=56
+                           ->  Seq Scan on employee e  (cost=0.00..1.48 rows=8 width=8) (actual time=0.002..0.002 rows=5 loops=5)
+                                 Filter: ((department_id = 1) AND ((role)::text = 'EMPLOYEE'::text))
+                                 Buffers: shared hit=5
+ Planning:
+   Buffers: shared hit=93
+ Planning Time: 0.568 ms
+ Execution Time: 2.305 ms
+(34 rows)
+
+== [적용 후] QRY-29 신청 시 일정 중복 ==
+                                                                   QUERY PLAN                                                                   
+------------------------------------------------------------------------------------------------------------------------------------------------
+ Result  (cost=12.62..12.63 rows=1 width=1) (actual time=0.017..0.017 rows=1 loops=1)
+   Buffers: shared hit=8
+   InitPlan 1 (returns $0)
+     ->  Index Scan using idx_request_date_status on leave_request  (cost=0.29..12.62 rows=1 width=0) (actual time=0.016..0.016 rows=0 loops=1)
+           Index Cond: ((leave_date = '2026-12-29'::date) AND ((status)::text = ANY ('{PENDING,APPROVED}'::text[])))
+           Filter: ((start_hour < 13) AND (end_hour > 9) AND (employee_id = 2003))
+           Rows Removed by Filter: 7
+           Buffers: shared hit=8
+ Planning:
+   Buffers: shared hit=3
+ Planning Time: 0.078 ms
+ Execution Time: 0.023 ms
+(12 rows)
+
+== [적용 후] QRY-15 직원 1명의 한 달 신청 검색 ==
+                                                                                          QUERY PLAN                                                                                           
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=4.96..44.71 rows=10 width=124) (actual time=0.368..0.409 rows=10 loops=1)
+   Buffers: shared hit=154
+   ->  Incremental Sort  (cost=4.96..668.67 rows=167 width=124) (actual time=0.367..0.408 rows=10 loops=1)
+         Sort Key: r.leave_date DESC, r.request_id DESC
+         Presorted Key: r.leave_date
+         Full-sort Groups: 1  Sort Method: top-N heapsort  Average Memory: 30kB  Peak Memory: 30kB
+         Pre-sorted Groups: 2  Sort Methods: top-N heapsort, quicksort  Average Memory: 25kB  Peak Memory: 25kB
+         Buffers: shared hit=154
+         ->  WindowAgg  (cost=0.29..662.03 rows=167 width=124) (actual time=0.326..0.354 rows=145 loops=1)
+               Buffers: shared hit=154
+               ->  Nested Loop  (cost=0.29..659.94 rows=167 width=112) (actual time=0.022..0.286 rows=145 loops=1)
+                     Join Filter: (t.type_id = r.type_id)
+                     Rows Removed by Join Filter: 288
+                     Buffers: shared hit=154
+                     ->  Nested Loop  (cost=0.29..652.65 rows=167 width=103) (actual time=0.017..0.230 rows=145 loops=1)
+                           Join Filter: (d.department_id = r.department_id)
+                           Rows Removed by Join Filter: 145
+                           Buffers: shared hit=153
+                           ->  Nested Loop  (cost=0.29..643.09 rows=167 width=93) (actual time=0.014..0.189 rows=145 loops=1)
+                                 Buffers: shared hit=152
+                                 ->  Index Scan Backward using idx_request_employee_date on leave_request r  (cost=0.29..639.60 rows=167 width=78) (actual time=0.009..0.141 rows=145 loops=1)
+                                       Index Cond: ((employee_id = 2003) AND (leave_date >= '2026-06-01'::date) AND (leave_date <= '2026-06-30'::date))
+                                       Buffers: shared hit=151
+                                 ->  Materialize  (cost=0.00..1.40 rows=1 width=23) (actual time=0.000..0.000 rows=1 loops=145)
+                                       Buffers: shared hit=1
+                                       ->  Seq Scan on employee e  (cost=0.00..1.40 rows=1 width=23) (actual time=0.003..0.005 rows=1 loops=1)
+                                             Filter: (employee_id = 2003)
+                                             Rows Removed by Filter: 31
+                                             Buffers: shared hit=1
+                           ->  Materialize  (cost=0.00..1.06 rows=4 width=18) (actual time=0.000..0.000 rows=2 loops=145)
+                                 Buffers: shared hit=1
+                                 ->  Seq Scan on department d  (cost=0.00..1.04 rows=4 width=18) (actual time=0.001..0.001 rows=2 loops=1)
+                                       Buffers: shared hit=1
+                     ->  Materialize  (cost=0.00..1.04 rows=3 width=17) (actual time=0.000..0.000 rows=3 loops=145)
+                           Buffers: shared hit=1
+                           ->  Seq Scan on leave_type t  (cost=0.00..1.03 rows=3 width=17) (actual time=0.001..0.001 rows=3 loops=1)
+                                 Buffers: shared hit=1
+ Planning:
+   Buffers: shared hit=62
+ Planning Time: 0.317 ms
+ Execution Time: 0.436 ms
+(41 rows)
+
+ALTER TABLE
+DROP INDEX
+== [적용 전] QRY-10 승인 시 시간별 근무 인원 ==
+                                                                QUERY PLAN                                                                 
+-------------------------------------------------------------------------------------------------------------------------------------------
+ GroupAggregate  (cost=2867.82..2867.89 rows=4 width=20) (actual time=9.557..9.561 rows=4 loops=1)
+   Group Key: h.h
+   Buffers: shared hit=1354
+   InitPlan 1 (returns $0)
+     ->  Aggregate  (cost=1.50..1.51 rows=1 width=8) (actual time=0.007..0.007 rows=1 loops=1)
+           Buffers: shared hit=1
+           ->  Seq Scan on employee  (cost=0.00..1.48 rows=8 width=0) (actual time=0.004..0.006 rows=9 loops=1)
+                 Filter: ((department_id = 1) AND ((role)::text = 'EMPLOYEE'::text))
+                 Rows Removed by Filter: 23
+                 Buffers: shared hit=1
+   ->  Sort  (cost=2866.31..2866.32 rows=4 width=12) (actual time=9.544..9.545 rows=20 loops=1)
+         Sort Key: h.h, r.employee_id
+         Sort Method: quicksort  Memory: 25kB
+         Buffers: shared hit=1353
+         ->  Nested Loop Left Join  (cost=0.00..2866.27 rows=4 width=12) (actual time=0.117..9.540 rows=20 loops=1)
+               Join Filter: ((r.start_hour <= h.h) AND (r.end_hour > h.h))
+               Buffers: shared hit=1353
+               ->  Function Scan on generate_series h  (cost=0.00..0.04 rows=4 width=4) (actual time=0.002..0.002 rows=4 loops=1)
+               ->  Materialize  (cost=0.00..2866.16 rows=1 width=16) (actual time=0.029..2.383 rows=5 loops=4)
+                     Buffers: shared hit=1353
+                     ->  Nested Loop  (cost=0.00..2866.15 rows=1 width=16) (actual time=0.114..9.532 rows=5 loops=1)
+                           Join Filter: (e.employee_id = r.employee_id)
+                           Rows Removed by Join Filter: 18
+                           Buffers: shared hit=1353
+                           ->  Seq Scan on leave_request r  (cost=0.00..2864.57 rows=1 width=16) (actual time=0.111..9.520 rows=5 loops=1)
+                                 Filter: ((leave_date = '2026-12-29'::date) AND ((status)::text = 'APPROVED'::text))
+                                 Rows Removed by Filter: 101100
+                                 Buffers: shared hit=1348
+                           ->  Seq Scan on employee e  (cost=0.00..1.48 rows=8 width=8) (actual time=0.001..0.001 rows=5 loops=5)
+                                 Filter: ((department_id = 1) AND ((role)::text = 'EMPLOYEE'::text))
+                                 Buffers: shared hit=5
+ Planning:
+   Buffers: shared hit=22
+ Planning Time: 0.272 ms
+ Execution Time: 9.581 ms
+(35 rows)
+
+== [적용 전] QRY-29 신청 시 일정 중복 ==
+                                                                                    QUERY PLAN                                                                                     
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Result  (cost=3622.86..3622.87 rows=1 width=1) (actual time=15.132..15.133 rows=1 loops=1)
+   Buffers: shared hit=1348
+   InitPlan 1 (returns $0)
+     ->  Seq Scan on leave_request  (cost=0.00..3622.86 rows=1 width=0) (actual time=15.132..15.132 rows=0 loops=1)
+           Filter: (((status)::text = ANY ('{PENDING,APPROVED}'::text[])) AND (start_hour < 13) AND (end_hour > 9) AND (employee_id = 2003) AND (leave_date = '2026-12-29'::date))
+           Rows Removed by Filter: 101105
+           Buffers: shared hit=1348
+ Planning Time: 0.083 ms
+ Execution Time: 15.139 ms
+(9 rows)
+
+== [적용 전] QRY-15 직원 1명의 한 달 신청 검색 ==
+                                                                     QUERY PLAN                                                                      
+-----------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=3142.95..3142.98 rows=10 width=124) (actual time=9.249..9.251 rows=10 loops=1)
+   Buffers: shared hit=1351
+   ->  Sort  (cost=3142.95..3143.37 rows=167 width=124) (actual time=9.249..9.250 rows=10 loops=1)
+         Sort Key: r.leave_date DESC, r.request_id DESC
+         Sort Method: top-N heapsort  Memory: 30kB
+         Buffers: shared hit=1351
+         ->  WindowAgg  (cost=0.00..3139.35 rows=167 width=124) (actual time=9.160..9.188 rows=145 loops=1)
+               Buffers: shared hit=1351
+               ->  Nested Loop  (cost=0.00..3137.26 rows=167 width=112) (actual time=0.083..9.115 rows=145 loops=1)
+                     Join Filter: (t.type_id = r.type_id)
+                     Rows Removed by Join Filter: 288
+                     Buffers: shared hit=1351
+                     ->  Nested Loop  (cost=0.00..3129.97 rows=167 width=103) (actual time=0.081..9.058 rows=145 loops=1)
+                           Join Filter: (d.department_id = r.department_id)
+                           Rows Removed by Join Filter: 145
+                           Buffers: shared hit=1350
+                           ->  Nested Loop  (cost=0.00..3120.41 rows=167 width=93) (actual time=0.077..9.012 rows=145 loops=1)
+                                 Buffers: shared hit=1349
+                                 ->  Seq Scan on employee e  (cost=0.00..1.40 rows=1 width=23) (actual time=0.007..0.008 rows=1 loops=1)
+                                       Filter: (employee_id = 2003)
+                                       Rows Removed by Filter: 31
+                                       Buffers: shared hit=1
+                                 ->  Seq Scan on leave_request r  (cost=0.00..3117.34 rows=167 width=78) (actual time=0.069..8.987 rows=145 loops=1)
+                                       Filter: ((leave_date >= '2026-06-01'::date) AND (leave_date <= '2026-06-30'::date) AND (employee_id = 2003))
+                                       Rows Removed by Filter: 100960
+                                       Buffers: shared hit=1348
+                           ->  Materialize  (cost=0.00..1.06 rows=4 width=18) (actual time=0.000..0.000 rows=2 loops=145)
+                                 Buffers: shared hit=1
+                                 ->  Seq Scan on department d  (cost=0.00..1.04 rows=4 width=18) (actual time=0.001..0.001 rows=2 loops=1)
+                                       Buffers: shared hit=1
+                     ->  Materialize  (cost=0.00..1.04 rows=3 width=17) (actual time=0.000..0.000 rows=3 loops=145)
+                           Buffers: shared hit=1
+                           ->  Seq Scan on leave_type t  (cost=0.00..1.03 rows=3 width=17) (actual time=0.001..0.001 rows=3 loops=1)
+                                 Buffers: shared hit=1
+ Planning:
+   Buffers: shared hit=8
+ Planning Time: 0.311 ms
+ Execution Time: 9.277 ms
+(38 rows)
+
+ROLLBACK
+DEALLOCATE ALL
+ANALYZE
+ANALYZE

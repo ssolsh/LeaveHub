@@ -1,0 +1,996 @@
+openapi: 3.1.0
+info:
+  title: LeaveHub API
+  description: "휴가 신청·승인·정산 API. 로그인 API를 먼저 실행하면 나머지 API를 바로 시험할 수 있다. 오류는 모두 {\"\
+    message\": \"이유\"} 형식이다."
+  version: v2
+servers:
+- url: http://localhost:8080
+  description: Generated server url
+paths:
+  /api/requests:
+    get:
+      tags:
+      - 2. 휴가
+      summary: 신청 검색 (FUNC-06)
+      description: "직원은 본인 신청만 나온다. status는 PENDING, APPROVED, REJECTED, CANCELLED이\
+        고 sort는 asc 또는 desc이다."
+      operationId: search
+      parameters:
+      - name: employeeId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+      - name: departmentId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+      - name: typeId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: from
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+      - name: sort
+        in: query
+        required: false
+        schema:
+          type: string
+          default: desc
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 10
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PageRequestView"
+        "400":
+          description: 입력값 오류
+        "401":
+          description: 로그인 필요 또는 로그인 실패
+        "403":
+          description: 권한 없음
+        "404":
+          description: 대상 없음
+        "409":
+          description: 업무 규칙 위반. 데이터는 바뀌지 않는다.
+        "500":
+          description: 처리 중 오류. 전체 롤백된다.
+        "503":
+          description: 잠금 대기 5초 초과 또는 교착 상태. 전체 롤백된다.
+    post:
+      tags:
+      - 2. 휴가
+      summary: 휴가 신청 (FUNC-02)
+      description: "직원만 사용한다. typeId는 1 연차(09~17), 2 반차(09~13 또는 13~17), 3 시간휴가(1~7시\
+        간)이다. 주말·공휴일·지난 날짜·시간 중복·잔여 부족은 거부한다."
+      operationId: apply
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApplyBody"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: object
+                additionalProperties:
+                  type: integer
+                  format: int64
+        "400":
+          description: 입력값 오류
+        "401":
+          description: 로그인 필요 또는 로그인 실패
+        "403":
+          description: 권한 없음
+        "404":
+          description: 대상 없음
+        "409":
+          description: 업무 규칙 위반. 데이터는 바뀌지 않는다.
+        "500":
+          description: 처리 중 오류. 전체 롤백된다.
+        "503":
+          description: 잠금 대기 5초 초과 또는 교착 상태. 전체 롤백된다.
+  /api/requests/{id}/reject:
+    post:
+      tags:
+      - 3. 관리자
+      summary: 휴가 반려 (FUNC-04)
+      description: 대기 신청을 사유와 함께 반려한다.
+      operationId: reject
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RejectBody"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: object
+                additionalProperties:
+                  type: boolean
+        "400":
+          description: 입력값 오류
+        "401":
+          description: 로그인 필요 또는 로그인 실패
+        "403":
+          description: 권한 없음
+        "404":
+          description: 대상 없음
+        "409":
+          description: 업무 규칙 위반. 데이터는 바뀌지 않는다.
+        "500":
+          description: 처리 중 오류. 전체 롤백된다.
+        "503":
+          description: 잠금 대기 5초 초과 또는 교착 상태. 전체 롤백된다.
+  /api/requests/{id}/cancel:
+    post:
+      tags:
+      - 2. 휴가
+      summary: 휴가 취소 (FUNC-05)
+      description: "대기 건은 본인, 승인 건은 휴가일 전까지 관리자가 취소한다. 승인 건은 잔여를 복구한다."
+      operationId: cancel
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: object
+                additionalProperties:
+                  type: boolean
+        "400":
+          description: 입력값 오류
+        "401":
+          description: 로그인 필요 또는 로그인 실패
+        "403":
+          description: 권한 없음
+        "404":
+          description: 대상 없음
+        "409":
+          description: 업무 규칙 위반. 데이터는 바뀌지 않는다.
+        "500":
+          description: 처리 중 오류. 전체 롤백된다.
+        "503":
+          description: 잠금 대기 5초 초과 또는 교착 상태. 전체 롤백된다.
+  /api/requests/{id}/approve:
+    post:
+      tags:
+      - 3. 관리자
+      summary: 휴가 승인 (FUNC-03)
+      description: "부서 → 신청 → 잔여 순으로 잠그고 잔여, 시간 중복, 최소 근무 인원 1/3을 다시 검증한다. X-Demo-Fail은\
+        \ 시연 모드에서 롤백을 확인할 때만 true로 보낸다."
+      operationId: approve
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: X-Demo-Fail
+        in: header
+        required: false
+        schema:
+          type: boolean
+          default: false
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: object
+                additionalProperties:
+                  type: boolean
+        "400":
+          description: 입력값 오류
+        "401":
+          description: 로그인 필요 또는 로그인 실패
+        "403":
+          description: 권한 없음
+        "404":
+          description: 대상 없음
+        "409":
+          description: 업무 규칙 위반. 데이터는 바뀌지 않는다.
+        "500":
+          description: 처리 중 오류. 전체 롤백된다.
+        "503":
+          description: 잠금 대기 5초 초과 또는 교착 상태. 전체 롤백된다.
+  /api/logout:
+    post:
+      tags:
+      - 1. 로그인
+      summary: 로그아웃
+      description: 세션을 없앤다.
+      operationId: logout
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: object
+                additionalProperties:
+                  type: boolean
+        "400":
+          description: 입력값 오류
+        "401":
+          description: 로그인 필요 또는 로그인 실패
+        "403":
+          description: 권한 없음
+        "404":
+          description: 대상 없음
+        "409":
+          description: 업무 규칙 위반. 데이터는 바뀌지 않는다.
+        "500":
+          description: 처리 중 오류. 전체 롤백된다.
+        "503":
+          description: 잠금 대기 5초 초과 또는 교착 상태. 전체 롤백된다.
+  /api/login:
+    post:
+      tags:
+      - 1. 로그인
+      summary: 로그인 (FUNC-10)
+      description: 성공하면 세션 쿠키가 저장되어 이후 요청에 자동으로 쓰인다. 계정은 db/seed.sql 참고.
+      operationId: login
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginBody"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/LoginUser"
+        "400":
+          description: 입력값 오류
+        "401":
+          description: 로그인 필요 또는 로그인 실패
+        "403":
+          description: 권한 없음
+        "404":
+          description: 대상 없음
+        "409":
+          description: 업무 규칙 위반. 데이터는 바뀌지 않는다.
+        "500":
+          description: 처리 중 오류. 전체 롤백된다.
+        "503":
+          description: 잠금 대기 5초 초과 또는 교착 상태. 전체 롤백된다.
+  /api/employees:
+    get:
+      tags:
+      - 3. 관리자
+      summary: 직원별 잔여 목록 (FUNC-12)
+      description: departmentId를 비우면 전체 부서를 조회한다.
+      operationId: employees
+      parameters:
+      - name: year
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int32
+      - name: departmentId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EmployeeBalance"
+        "400":
+          description: 입력값 오류
+        "401":
+          description: 로그인 필요 또는 로그인 실패
+        "403":
+          description: 권한 없음
+        "404":
+          description: 대상 없음
+        "409":
+          description: 업무 규칙 위반. 데이터는 바뀌지 않는다.
+        "500":
+          description: 처리 중 오류. 전체 롤백된다.
+        "503":
+          description: 잠금 대기 5초 초과 또는 교착 상태. 전체 롤백된다.
+    post:
+      tags:
+      - 4. 조직
+      summary: 직원 등록 (FUNC-15)
+      description: 일반 직원을 등록하고 발급한 사번을 돌려준다. 비밀번호는 8자 이상이며 해시로 저장한다.
+      operationId: addEmployee
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmployeeBody"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: object
+                additionalProperties:
+                  type: integer
+                  format: int64
+        "400":
+          description: 입력값 오류
+        "401":
+          description: 로그인 필요 또는 로그인 실패
+        "403":
+          description: 권한 없음
+        "404":
+          description: 대상 없음
+        "409":
+          description: 업무 규칙 위반. 데이터는 바뀌지 않는다.
+        "500":
+          description: 처리 중 오류. 전체 롤백된다.
+        "503":
+          description: 잠금 대기 5초 초과 또는 교착 상태. 전체 롤백된다.
+  /api/employees/{id}/settle:
+    post:
+      tags:
+      - 3. 관리자
+      summary: 연말 정산 (FUNC-09)
+      description: 끝난 연도만 정산한다. carryHours만 이월하고 나머지 잔여는 hourlyRate를 곱해 수당으로 정산한다.
+      operationId: settle
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettleBody"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/Settlement"
+        "400":
+          description: 입력값 오류
+        "401":
+          description: 로그인 필요 또는 로그인 실패
+        "403":
+          description: 권한 없음
+        "404":
+          description: 대상 없음
+        "409":
+          description: 업무 규칙 위반. 데이터는 바뀌지 않는다.
+        "500":
+          description: 처리 중 오류. 전체 롤백된다.
+        "503":
+          description: 잠금 대기 5초 초과 또는 교착 상태. 전체 롤백된다.
+  /api/employees/{id}/move:
+    post:
+      tags:
+      - 4. 조직
+      summary: 부서 이동 (FUNC-16)
+      description: 예정된 휴가가 있거나 기존 부서의 최소 근무 인원이 깨지면 거부한다. 과거 통계는 바뀌지 않는다.
+      operationId: move
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MoveBody"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: object
+                additionalProperties:
+                  type: boolean
+        "400":
+          description: 입력값 오류
+        "401":
+          description: 로그인 필요 또는 로그인 실패
+        "403":
+          description: 권한 없음
+        "404":
+          description: 대상 없음
+        "409":
+          description: 업무 규칙 위반. 데이터는 바뀌지 않는다.
+        "500":
+          description: 처리 중 오류. 전체 롤백된다.
+        "503":
+          description: 잠금 대기 5초 초과 또는 교착 상태. 전체 롤백된다.
+  /api/employees/{id}/grant:
+    post:
+      tags:
+      - 3. 관리자
+      summary: 연차 부여 (FUNC-08)
+      description: 근속 1년 이상은 자동 계산하므로 hours를 무시한다. 1년 미만은 hours에 1~88을 입력한다.
+      operationId: grant
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GrantBody"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: object
+                additionalProperties:
+                  type: integer
+                  format: int32
+        "400":
+          description: 입력값 오류
+        "401":
+          description: 로그인 필요 또는 로그인 실패
+        "403":
+          description: 권한 없음
+        "404":
+          description: 대상 없음
+        "409":
+          description: 업무 규칙 위반. 데이터는 바뀌지 않는다.
+        "500":
+          description: 처리 중 오류. 전체 롤백된다.
+        "503":
+          description: 잠금 대기 5초 초과 또는 교착 상태. 전체 롤백된다.
+  /api/departments:
+    get:
+      tags:
+      - 4. 조직
+      summary: 부서 목록 (FUNC-13)
+      description: 부서별 일반 직원 수를 함께 돌려준다.
+      operationId: departments
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DepartmentView"
+        "400":
+          description: 입력값 오류
+        "401":
+          description: 로그인 필요 또는 로그인 실패
+        "403":
+          description: 권한 없음
+        "404":
+          description: 대상 없음
+        "409":
+          description: 업무 규칙 위반. 데이터는 바뀌지 않는다.
+        "500":
+          description: 처리 중 오류. 전체 롤백된다.
+        "503":
+          description: 잠금 대기 5초 초과 또는 교착 상태. 전체 롤백된다.
+    post:
+      tags:
+      - 4. 조직
+      summary: 부서 등록 (FUNC-14)
+      description: 같은 이름은 등록할 수 없다.
+      operationId: addDepartment
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DepartmentBody"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: object
+                additionalProperties:
+                  type: integer
+                  format: int64
+        "400":
+          description: 입력값 오류
+        "401":
+          description: 로그인 필요 또는 로그인 실패
+        "403":
+          description: 권한 없음
+        "404":
+          description: 대상 없음
+        "409":
+          description: 업무 규칙 위반. 데이터는 바뀌지 않는다.
+        "500":
+          description: 처리 중 오류. 전체 롤백된다.
+        "503":
+          description: 잠금 대기 5초 초과 또는 교착 상태. 전체 롤백된다.
+  /api/statistics:
+    get:
+      tags:
+      - 3. 관리자
+      summary: 월별·부서별 통계 (FUNC-07)
+      description: 휴가 사용 시간과 처리 건수를 집계한다.
+      operationId: statistics
+      parameters:
+      - name: year
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/Statistics"
+        "400":
+          description: 입력값 오류
+        "401":
+          description: 로그인 필요 또는 로그인 실패
+        "403":
+          description: 권한 없음
+        "404":
+          description: 대상 없음
+        "409":
+          description: 업무 규칙 위반. 데이터는 바뀌지 않는다.
+        "500":
+          description: 처리 중 오류. 전체 롤백된다.
+        "503":
+          description: 잠금 대기 5초 초과 또는 교착 상태. 전체 롤백된다.
+  /api/requests/{id}/history:
+    get:
+      tags:
+      - 2. 휴가
+      summary: 처리 이력 (FUNC-11)
+      description: 신청한 본인 또는 관리자가 조회한다.
+      operationId: history
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/HistoryView"
+        "400":
+          description: 입력값 오류
+        "401":
+          description: 로그인 필요 또는 로그인 실패
+        "403":
+          description: 권한 없음
+        "404":
+          description: 대상 없음
+        "409":
+          description: 업무 규칙 위반. 데이터는 바뀌지 않는다.
+        "500":
+          description: 처리 중 오류. 전체 롤백된다.
+        "503":
+          description: 잠금 대기 5초 초과 또는 교착 상태. 전체 롤백된다.
+  /api/me:
+    get:
+      tags:
+      - 1. 로그인
+      summary: 로그인한 사용자
+      description: 세션의 사용자 정보를 돌려준다.
+      operationId: me
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/LoginUser"
+        "400":
+          description: 입력값 오류
+        "401":
+          description: 로그인 필요 또는 로그인 실패
+        "403":
+          description: 권한 없음
+        "404":
+          description: 대상 없음
+        "409":
+          description: 업무 규칙 위반. 데이터는 바뀌지 않는다.
+        "500":
+          description: 처리 중 오류. 전체 롤백된다.
+        "503":
+          description: 잠금 대기 5초 초과 또는 교착 상태. 전체 롤백된다.
+  /api/balances/{employeeId}:
+    get:
+      tags:
+      - 2. 휴가
+      summary: 연도별 잔여·정산 조회 (FUNC-01)
+      description: "직원은 본인만, 관리자는 모든 직원을 조회한다. 부여 전이면 granted, carried, remaining이\
+        \ null이다."
+      operationId: balance
+      parameters:
+      - name: employeeId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: year
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/BalanceView"
+        "400":
+          description: 입력값 오류
+        "401":
+          description: 로그인 필요 또는 로그인 실패
+        "403":
+          description: 권한 없음
+        "404":
+          description: 대상 없음
+        "409":
+          description: 업무 규칙 위반. 데이터는 바뀌지 않는다.
+        "500":
+          description: 처리 중 오류. 전체 롤백된다.
+        "503":
+          description: 잠금 대기 5초 초과 또는 교착 상태. 전체 롤백된다.
+components:
+  schemas:
+    ApplyBody:
+      type: object
+      properties:
+        typeId:
+          type: integer
+          format: int64
+        date:
+          type: string
+          format: date
+        start:
+          type: integer
+          format: int32
+        end:
+          type: integer
+          format: int32
+        reason:
+          type: string
+    RejectBody:
+      type: object
+      properties:
+        note:
+          type: string
+    LoginBody:
+      type: object
+      properties:
+        employeeId:
+          type: integer
+          format: int64
+        password:
+          type: string
+    LoginUser:
+      type: object
+      properties:
+        employeeId:
+          type: integer
+          format: int64
+        name:
+          type: string
+        role:
+          type: string
+        departmentId:
+          type: integer
+          format: int64
+        demo:
+          type: boolean
+    EmployeeBody:
+      type: object
+      properties:
+        name:
+          type: string
+        departmentId:
+          type: integer
+          format: int64
+        hireDate:
+          type: string
+          format: date
+        password:
+          type: string
+    SettleBody:
+      type: object
+      properties:
+        year:
+          type: integer
+          format: int32
+        carryHours:
+          type: integer
+          format: int32
+        hourlyRate:
+          type: number
+    Settlement:
+      type: object
+      properties:
+        carryHours:
+          type: integer
+          format: int32
+        paidHours:
+          type: integer
+          format: int32
+        hourlyRate:
+          type: number
+        amount:
+          type: number
+        settledAt:
+          type: string
+          format: date-time
+    MoveBody:
+      type: object
+      properties:
+        departmentId:
+          type: integer
+          format: int64
+    GrantBody:
+      type: object
+      properties:
+        year:
+          type: integer
+          format: int32
+        hours:
+          type: integer
+          format: int32
+    DepartmentBody:
+      type: object
+      properties:
+        name:
+          type: string
+    ActionCount:
+      type: object
+      properties:
+        department:
+          type: string
+        month:
+          type: integer
+          format: int32
+        action:
+          type: string
+        count:
+          type: integer
+          format: int64
+    Statistics:
+      type: object
+      properties:
+        year:
+          type: integer
+          format: int32
+        usage:
+          type: array
+          items:
+            $ref: "#/components/schemas/Usage"
+        actions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ActionCount"
+    Usage:
+      type: object
+      properties:
+        department:
+          type: string
+        month:
+          type: integer
+          format: int32
+        usedHours:
+          type: integer
+          format: int64
+    PageRequestView:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RequestView"
+        total:
+          type: integer
+          format: int64
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+    RequestView:
+      type: object
+      properties:
+        requestId:
+          type: integer
+          format: int64
+        employeeId:
+          type: integer
+          format: int64
+        employeeName:
+          type: string
+        department:
+          type: string
+        leaveType:
+          type: string
+        leaveDate:
+          type: string
+          format: date
+        startHour:
+          type: integer
+          format: int32
+        endHour:
+          type: integer
+          format: int32
+        reason:
+          type: string
+        status:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    HistoryView:
+      type: object
+      properties:
+        action:
+          type: string
+        actedAt:
+          type: string
+          format: date-time
+        note:
+          type: string
+        actor:
+          type: string
+    EmployeeBalance:
+      type: object
+      properties:
+        employeeId:
+          type: integer
+          format: int64
+        name:
+          type: string
+        hireDate:
+          type: string
+          format: date
+        department:
+          type: string
+        granted:
+          type: integer
+          format: int32
+        carried:
+          type: integer
+          format: int32
+        remaining:
+          type: integer
+          format: int32
+        closed:
+          type: boolean
+    DepartmentView:
+      type: object
+      properties:
+        departmentId:
+          type: integer
+          format: int64
+        name:
+          type: string
+        employees:
+          type: integer
+          format: int32
+    BalanceView:
+      type: object
+      properties:
+        employeeId:
+          type: integer
+          format: int64
+        year:
+          type: integer
+          format: int32
+        granted:
+          type: integer
+          format: int32
+        carried:
+          type: integer
+          format: int32
+        remaining:
+          type: integer
+          format: int32
+        closed:
+          type: boolean
+        settlement:
+          $ref: "#/components/schemas/Settlement"
