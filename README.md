@@ -3,11 +3,24 @@
 직원의 휴가 신청과 관리자의 승인·반려·취소, 연차 부여와 연말 정산을 처리하는 웹 시스템이다.
 팀 LeaveHub, 이소희 (2024112167)
 
-학교 실습 서버에도 배포해 두었다. 접속 정보는 비공개이며, 아래 실행 방법으로 로컬에서 바로 확인할 수 있다.
+학교 실습 서버에도 배포해 두었다. http://203.252.136.17:60123 에서 바로 접속할 수 있다. (서버 SSH·DB 접속 정보는 비공개) 로컬에서 직접 켜려면 아래 실행 방법을 따른다.
+
+## 기술 스택
+
+| 영역 | 내용 |
+|---|---|
+| 백엔드 | Java 17, Spring Boot 3.5.16 (Web, JDBC, Security Crypto), Gradle |
+| 프론트엔드 | React 19, TypeScript, Vite |
+| DB | PostgreSQL 16 |
+| 인증 | BCrypt 비밀번호 해시, 세션 쿠키 |
+| API 문서 | springdoc-openapi (Swagger UI) |
+| 테스트 | JUnit 5 (PostgreSQL 대상 통합 테스트 31개) |
+
+## 폴더 구조
 
 | 폴더 | 내용 |
 |---|---|
-| `backend` | Spring Boot 3.5 API (Java 17, Spring JDBC) |
+| `backend` | Spring Boot API. `Sql.java`에 쿼리 전체, `LeaveService`에 트랜잭션·동시성 처리 |
 | `frontend` | React + TypeScript 화면 |
 | `db` | `schema.sql` 테이블, `seed.sql` 초기 데이터, `check.sql` 일관성 점검, `perf.sql` 인덱스 비교 |
 | `scripts` | DB 초기화와 시연 스크립트 |
