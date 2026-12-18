@@ -1,0 +1,353 @@
+% !TEX program = xelatex
+\documentclass[11pt,a4paper]{article}
+
+\usepackage{iftex}
+\ifXeTeX\else
+  \errmessage{Compile this file with XeLaTeX. On Overleaf, set the compiler of the project to XeLaTeX}
+  \csname @@end\endcsname
+\fi
+
+\usepackage[hangul]{kotex}
+\IfFontExistsTF{Noto Serif CJK KR}{%
+  \setmainhangulfont{Noto Serif CJK KR}
+  \setsanshangulfont{Noto Sans CJK KR}
+  \setmonohangulfont{Noto Sans CJK KR}
+}{}
+
+\usepackage[margin=25mm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{xcolor}
+\usepackage{fvextra}
+\usepackage[hidelinks]{hyperref}
+
+\fvset{frame=single, framesep=2mm, fontsize=\small, breaklines=true}
+
+\setcounter{tocdepth}{1}
+
+\title{데이터베이스체제 텀프로젝트 최종 보고서\\[6pt]\large LeaveHub --- 기업 휴가 관리 시스템}
+\author{LeaveHub \quad 이소희 (2024112167)}
+\date{2026년 12월}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\clearpage
+
+% =====================================================================
+\section{개요}
+
+\subsection{주제와 목적}
+LeaveHub는 직원의 휴가 신청과 관리자의 승인·반려·취소, 연도별 연차 부여와 연말 정산을 처리하는 웹 시스템이다. 사람이 직접 휴가를 관리하면 휴가 초과 승인, 부서 인원 부족, 처리 기록 누락 같은 실수가 생기기 쉽다. LeaveHub는 이런 실수를 데이터베이스 수준에서 자동으로 막는 것을 목표로 한다. 승인할 때는 개인 잔여 시간과 부서별 최소 근무 인원(일반 직원의 1/3 이상)을 함께 검증하며, PostgreSQL 트랜잭션으로 동시 요청과 중간 오류 상황에서도 데이터 일관성을 유지한다.
+
+\subsection{주요 기능}
+\begin{itemize}
+  \item 휴가 신청·승인·반려·취소와 처리 이력 조회
+  \item 근속연수에 따른 연차 자동 부여와 연말 이월·수당 정산
+  \item 부서·직원 등록과 부서 이동 (이동해도 과거 통계는 유지)
+  \item 복합 조건 검색, 월별·부서별 통계
+\end{itemize}
+
+\subsection{실행 환경}
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+항목 & 내용 \\
+\midrule
+DBMS & PostgreSQL 16 \\
+언어와 버전 & Java 17, TypeScript \\
+프레임워크와 라이브러리 & Spring Boot 3.5.16 (Web, JDBC, Security Crypto), React 19, Vite \\
+실행 위치 & 로컬 PC, 학교 실습 서버 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+% =====================================================================
+\section{요구사항과 사용자 시나리오}
+
+\subsection{요구사항}
+\begin{center}
+\begin{tabularx}{\linewidth}{l X l}
+\toprule
+ID & 요구사항 & 관련 기능 \\
+\midrule
+REQ-02 & 연차 8h, 반차 4h, 시간휴가 1--7h를 신청한다. 주말·공휴일·지난 날짜·시간 중복·잔여 부족은 거부한다. & FEAT-02 \\
+REQ-03 & 승인 시 잔여량, 시간 중복, 시간대별 부서 최소 근무 인원(1/3, 올림)을 검증한 뒤 차감·상태 변경·이력 저장을 한 트랜잭션으로 처리한다. & FEAT-03 \\
+REQ-05 & 대기 신청은 본인이, 승인 건은 관리자가 휴가일 전까지 취소한다. 승인 건은 잔여량을 한 번만 복구한다. & FEAT-05 \\
+REQ-08 & 근속연수로 부여 일수를 자동 계산해 연도별로 1회만 부여한다. & FEAT-08 \\
+REQ-09 & 종료된 연도의 잔여 중 지정한 시간만 이월하고 나머지는 모두 수당으로 정산한다. & FEAT-09 \\
+REQ-11 & 동시 요청, 중간 오류, 잠금 대기 초과, 교착 상태에서도 잔여·상태·이력이 서로 어긋나지 않는다. & 전체 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{사용자 시나리오}
+
+\paragraph{시나리오 1 (SC-01, 정상): 휴가 신청·승인}
+2026년 잔여가 16시간인 직원 1001이 12월 28일 09~13시 반차를 신청한다. 시스템이 유형·날짜·시간·중복·잔여를 확인해 PENDING으로 저장한다. 관리자가 승인하면 부서 → 신청 → 잔여 행을 차례로 잠그고 상태·잔여·시간 중복·시간대별 근무 인원을 다시 검증한 뒤, 잔여에서 4시간을 차감하고 APPROVED로 바꾸고 이력을 남긴 뒤 커밋한다. 잔여는 16h에서 12h로 줄어든다.
+
+\paragraph{시나리오 2 (SC-02, 예외): 부서 최소 근무 인원 미달}
+일반 직원 9명인 개발팀은 항상 3명 이상 근무해야 한다. 12월 29일 오전에 이미 5명이 휴가인 상태에서 관리자 두 명이 남은 대기 신청 2건을 동시에 승인한다. 두 요청이 같은 부서 행의 잠금을 다투므로 한 요청만 먼저 잠금을 얻는다. 먼저 잠근 요청은 근무 인원이 9--6=3명으로 기준을 지켜 승인되고, 기다리던 요청은 잠금을 얻은 뒤 최신 인원을 다시 세어 9--7=2명이 되므로 거부(ROLLBACK)된다. 응용 프로그램을 거치지 않고 psql에서 상태를 직접 바꾸어도 트리거 \texttt{trg\_min\_staff}가 같은 방식으로 막는다.
+
+\subsection{UML 다이어그램}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{usecase.png}
+  \caption{유스케이스 다이어그램}
+  \label{fig:usecase}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.95\linewidth]{sequence.png}
+  \caption{시퀀스 다이어그램: 동시 승인과 최소 근무 인원 (SC-02)}
+  \label{fig:sequence}
+\end{figure}
+
+% =====================================================================
+\section{데이터베이스 설계}
+
+\subsection{ERD}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{LeaveHub_erd.pdf}
+  \caption{ERD}
+  \label{fig:erd}
+\end{figure}
+
+\subsection{테이블 구성}
+테이블은 총 8개이다 (department, employee, leave\_type, holiday, leave\_balance, leave\_request, leave\_history, leave\_settlement). 핵심 테이블 두 개만 표로 보인다.
+
+\begin{table}[htbp]
+\centering
+\caption{leave\_balance 테이블 (연도별 잔여)}
+\begin{tabularx}{\linewidth}{l l X X}
+\toprule
+컬럼 & 타입 & 제약조건 & 설명 \\
+\midrule
+employee\_id & BIGINT & PK, FK(employee) & 직원 \\
+leave\_year & INTEGER & PK, CHECK (2000--2100) & 연도 \\
+granted & INTEGER & CHECK (\textgreater=0) & 부여 시간 \\
+carried & INTEGER & CHECK (\textgreater=0) & 이월 시간 \\
+remaining & INTEGER & CHECK (\textgreater=0), CHECK (\textless= granted+carried) & 잔여 시간(파생값 저장) \\
+closed & BOOLEAN & CHECK (NOT closed OR remaining=0) & 마감 여부 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{leave\_request 테이블 (신청)}
+\begin{tabularx}{\linewidth}{l l X X}
+\toprule
+컬럼 & 타입 & 제약조건 & 설명 \\
+\midrule
+request\_id & BIGINT & PK & 신청 번호 \\
+employee\_id, leave\_year & BIGINT, INTEGER & FK(leave\_balance) & 신청자와 연도 \\
+department\_id & BIGINT & FK(department) & 신청 당시 부서 \\
+type\_id & BIGINT & FK(leave\_type) & 휴가 유형 \\
+leave\_date & DATE & CHECK (평일), CHECK (연도 일치) & 휴가일 \\
+start\_hour, end\_hour & INTEGER & CHECK (9\textless=start\textless end\textless=17) & 시간 구간 \\
+status & VARCHAR(20) & CHECK (상태값 4종) & 상태 \\
+(제약조건) & -- & EXCLUDE USING gist & 직원·날짜·시간구간 겹침 방지 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{정규화}
+8개 테이블 중 6개(department, employee, leave\_type, holiday, leave\_history, leave\_settlement)는 기본키가 나머지 속성을 결정하는 3NF이다. 나머지 두 곳은 이유가 있어 의도적으로 중복을 허용했다.
+
+\begin{itemize}
+  \item \textbf{leave\_request.leave\_year}: leave\_date에서 구할 수 있어 엄밀히는 이행적 종속이다. 해당 연도의 잔여 행이 있는지 복합 FK로 보장하려면 컬럼이 필요하다. \texttt{CHECK(leave\_year = EXTRACT(YEAR FROM leave\_date))}로 두 값이 어긋나는 것을 막는다.
+  \item \textbf{leave\_balance.remaining}: 부여+이월--차감--정산으로 구할 수 있는 값이지만, 승인할 때마다 합계를 다시 구하지 않고 한 행을 잠가 조건부로 차감하기 위해 저장한다. 모든 변경을 트랜잭션으로 묶고 \texttt{check.sql}로 계산값과 비교해 어긋남이 없는지 점검한다.
+\end{itemize}
+\texttt{leave\_request.department\_id}도 중복이 아니다. employee.department\_id는 현재 소속이고 이 컬럼은 신청 당시 소속이므로, 부서를 옮기면 두 값이 달라진다. 과거 통계를 그대로 유지하려면 따로 저장해야 한다.
+
+\subsection{무결성 제약조건}
+PK·FK·UNIQUE·NOT NULL·CHECK를 모두 사용했고, 응용 프로그램만으로는 표현할 수 없는 두 규칙은 데이터베이스 수준(배제 제약조건, 트리거)으로 막는다.
+
+\begin{Verbatim}
+-- 같은 직원의 승인된 휴가는 시간이 겹칠 수 없다 (배제 제약조건)
+CONSTRAINT ex_request_overlap EXCLUDE USING gist (
+    employee_id WITH =, leave_date WITH =,
+    int4range(start_hour, end_hour) WITH &&
+) WHERE (status = 'APPROVED')
+
+-- 부서 최소 근무 인원 1/3 (트리거, schema.sql의 check_min_staff)
+CREATE TRIGGER trg_min_staff
+    BEFORE INSERT OR UPDATE OF status, employee_id, leave_date, start_hour, end_hour
+    ON leave_request FOR EACH ROW WHEN (NEW.status = 'APPROVED')
+    EXECUTE FUNCTION check_min_staff();
+\end{Verbatim}
+
+% =====================================================================
+\section{질의와 인덱스}
+
+\subsection{기능--함수--질의 대응}
+\begin{center}
+\begin{tabularx}{\linewidth}{l l l X}
+\toprule
+기능 & 함수 & 질의 & 설명 \\
+\midrule
+FEAT-02 & FUNC-02 (apply) & QRY-29 & 신청 시 대기·승인 건과 시간 중복 확인 \\
+FEAT-03 & FUNC-03 (approve) & QRY-10 & 승인 시 시간대별 부서 근무 인원 검증 \\
+FEAT-06 & FUNC-06 (search) & QRY-15 & 직원·부서·유형·상태·기간 복합 검색과 페이지네이션 \\
+FEAT-07 & FUNC-07 (statistics) & QRY-16, QRY-17 & 월별·부서별 사용 시간, 처리 건수 집계 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{주요 질의}
+
+\begin{Verbatim}
+-- QRY-15: 복합 조건 검색 (JOIN 3개, 윈도 함수로 전체 건수 동시 반환)
+SELECT r.*, e.name, d.name AS department, t.name AS leave_type,
+       COUNT(*) OVER() AS total_count
+FROM leave_request r
+JOIN employee e ON e.employee_id = r.employee_id
+JOIN department d ON d.department_id = r.department_id
+JOIN leave_type t USING(type_id)
+WHERE (CAST(? AS bigint) IS NULL OR r.employee_id = ?)
+  AND r.leave_date BETWEEN ? AND ?
+ORDER BY r.leave_date DESC, r.request_id DESC
+LIMIT ? OFFSET ?;
+
+-- QRY-16: 월별·부서별 사용 시간 집계 (JOIN + GROUP BY)
+SELECT d.name, EXTRACT(MONTH FROM r.leave_date) AS month,
+       SUM(r.end_hour - r.start_hour) AS used_hours
+FROM leave_request r
+JOIN department d ON d.department_id = r.department_id
+WHERE r.leave_year = ? AND r.status = 'APPROVED'
+GROUP BY d.name, EXTRACT(MONTH FROM r.leave_date)
+ORDER BY month, d.name;
+
+-- QRY-29: 신청 시 시간 중복 확인 (서브쿼리, EXISTS)
+SELECT EXISTS(
+  SELECT 1 FROM leave_request
+  WHERE employee_id = ? AND leave_date = ?
+    AND status IN ('PENDING','APPROVED')
+    AND start_hour < ? AND end_hour > ?
+);
+\end{Verbatim}
+
+전체 쿼리 38개 중 JOIN을 쓰는 질의가 7개 이상, GROUP BY 집계가 3개, EXISTS 서브쿼리가 3개이다. 전체 목록은 \texttt{LeaveHub\_spec.xlsx}의 Query 시트와 \texttt{Sql.java}에 같은 ID로 정리되어 있다.
+
+\subsection{인덱스와 실행 계획}
+신청 10만 건을 넣고 인덱스 적용 전후를 \texttt{EXPLAIN ANALYZE}로 비교했다 (db/perf.sql, perf\_result.txt).
+
+\begin{Verbatim}
+CREATE INDEX idx_request_employee_date ON leave_request (employee_id, leave_date);
+CREATE INDEX idx_request_date_status   ON leave_request (leave_date, status);
+\end{Verbatim}
+
+\begin{center}
+\begin{tabular}{lrr}
+\toprule
+질의 & 인덱스 없음 (ms) & 인덱스 있음 (ms) \\
+\midrule
+승인 시 근무 인원 확인 & 9.581 & 2.305 \\
+신청 시 중복 확인 & 15.139 & 0.023 \\
+직원별 한 달 검색 & 9.277 & 0.436 \\
+\bottomrule
+\end{tabular}
+\end{center}
+중복 확인 질의는 Seq Scan에서 Index Scan으로 바뀌며 15.139ms에서 0.023ms로 줄었다.
+
+\subsection{SQL 인젝션 방지}
+모든 질의는 \texttt{JdbcTemplate}과 \texttt{PreparedStatement}의 \texttt{?} 매개변수 바인딩을 사용한다 (\texttt{Sql.java}에 질의 문자열, \texttt{LeaveService.java}·\texttt{ApiController.java}에서 바인딩 호출). 사용자 입력값을 SQL 문자열에 직접 이어 붙이는 코드는 없다.
+
+% =====================================================================
+\section{트랜잭션과 동시성}
+
+\subsection{트랜잭션 범위}
+승인(\texttt{LeaveService.approve})은 여섯 단계를 하나의 트랜잭션(\texttt{@Transactional})으로 묶는다.
+
+\begin{Verbatim}
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+SELECT department_id FROM department WHERE department_id=? FOR UPDATE;     -- 1. 부서 잠금
+SELECT * FROM leave_request WHERE request_id=? FOR UPDATE;                 -- 2. 신청 잠금
+SELECT * FROM leave_balance WHERE employee_id=? AND leave_year=? FOR UPDATE; -- 3. 잔여 잠금
+-- 4. 마감·공휴일·시간 중복·근무 인원 재확인
+UPDATE leave_balance SET remaining = remaining - ? WHERE remaining >= ?;    -- 5. 차감
+UPDATE leave_request SET status='APPROVED' WHERE request_id=? AND status='PENDING';
+INSERT INTO leave_history(request_id, actor_id, action, note) VALUES (?,?,?,?); -- 6. 이력
+COMMIT;
+\end{Verbatim}
+부서 → 신청 → 잔여 순서로 잠그는 이유는 교착 상태를 피하기 위해서다. 모든 변경 트랜잭션이 같은 순서로 잠그므로 서로 반대 방향으로 기다리는 상황이 생기지 않는다.
+
+\subsection{격리 수준}
+READ COMMITTED를 사용한다. 문장마다 최신 커밋을 읽으므로, \texttt{FOR UPDATE}로 잠금을 얻은 뒤 다시 조회하면 앞선 트랜잭션의 결과가 반영된 값을 볼 수 있다. SERIALIZABLE은 충돌이 날 때마다 트랜잭션 전체를 재시도해야 하므로, 행 잠금과 재조회만으로 충분한 이 시스템에는 READ COMMITTED가 더 적합하다고 판단했다.
+
+\subsection{갱신 손실 방지}
+두 관리자가 같은 신청을 동시에 승인해도 \texttt{SELECT ... FOR UPDATE}로 먼저 잠근 트랜잭션만 처리되고, 나머지는 잠금이 풀린 뒤 최신 상태(\texttt{status='PENDING'} 조건)를 다시 확인해 중복 처리를 막는다. 잔여 차감도 \texttt{UPDATE ... SET remaining=remaining-? WHERE remaining>=?} 조건부 갱신이라 영향받은 행이 0이면 실패로 처리해 잔여가 음수가 되지 않는다.
+
+\subsection{교착 상태 처리}
+모든 변경 트랜잭션이 부서 → 신청 → 잔여 순서로만 잠그므로 교착 상태는 드물지만, 실제로 발생할 경우를 대비해 PostgreSQL 오류 코드 \texttt{40P01}을 잡아 최대 3회까지 자동 재시도한다 (\texttt{DbErrors.retryOnDeadlock}). 잠금 대기는 \texttt{SET LOCAL lock\_timeout='5s'}로 5초를 넘기면 \texttt{55P03} 오류로 중단하고 트랜잭션을 롤백한다.
+
+\subsection{실패 시 롤백}
+업무 규칙을 위반하면 서비스 메서드가 \texttt{RuntimeException}을 던지고, Spring이 트랜잭션 전체를 롤백한다. 차감 직후 일부러 오류를 발생시키는 시연(\texttt{LEAVEHUB\_DEMO=true}, \texttt{demo-rollback.sh})에서, 실행 전후 잔여·상태·이력이 모두 원래대로 돌아오는 것을 확인했다.
+
+% =====================================================================
+\section{테스트 결과}
+
+\subsection{테스트 명세와 결과}
+자동 테스트는 PostgreSQL을 대상으로 총 31개를 만들어 모두 통과했다. 그중 3개를 발췌한다 (전체는 \texttt{LeaveHub\_spec.xlsx}의 Test 시트, \texttt{test\_result.txt}).
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{l X X X c}
+\toprule
+ID & 입력 & 기대 결과 & 실제 결과 & 통과 \\
+\midrule
+TEST-01 & 직원 1001(잔여 16h)이 반차 신청 → 관리자 승인 & 잔여 12h, APPROVED, 이력 1건 & 신청 시 PENDING·잔여 16h 유지, 승인 후 APPROVED·잔여 12h, 이력 1건 & O \\
+TEST-02 & 개발팀 9명 중 5명 휴가 상태에서 대기 신청 2건 동시 승인 & 1건만 성공해 휴가 6명·근무 3명 & 1건 승인, 1건은 최소 근무 인원 부족으로 거부되어 PENDING 유지 & O \\
+TEST-05 & 잔여 차감 직후 강제 오류 발생 & 실행 전후 상태 동일 & 잔여·상태·이력 모두 실행 전으로 롤백 & O \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{시연 상황별 결과}
+
+\paragraph{정상 실행과 결과 검증}
+반차가 2일(16h) 남은 직원이 12월 28일 오전 반차를 신청하고 관리자가 승인하면, 화면과 DB 모두에서 잔여가 1일 4시간(12h)으로 줄고 승인 이력이 1건 남는 것을 확인했다.
+
+\paragraph{동시 트랜잭션}
+개발팀 9명 중 5명이 휴가인 상태에서 관리자 두 명이 남은 대기 신청 2건을 동시에 승인했다. 그림 \ref{fig:demo}처럼 1건만 성공하고, 나머지는 "부서 최소 근무 인원(3명)이 부족해 승인할 수 없습니다"로 거부되어 근무 인원 3명이 유지된다.
+
+\paragraph{잘못된 입력}
+근무시간 밖 시간, 겹치는 신청, 주말·공휴일·지난 날짜, 타인의 잔여 조회나 승인 API 직접 호출 같은 권한 위반을 모두 거부했다. 앱을 거치지 않고 SQL로 직접 승인해도 배제 제약조건과 트리거가 막는 것을 확인했다.
+
+\paragraph{실행 중 중단(롤백)}
+승인 중 잔여를 차감한 직후 강제로 오류를 일으키자, 잔여 76시간과 PENDING 상태, 이력 0건으로 실행 전과 완전히 같은 상태로 되돌아갔다.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.85\linewidth]{demo_concurrent.png}
+  \caption{동시 트랜잭션 시연 결과: 2건 중 1건만 승인}
+  \label{fig:demo}
+\end{figure}
+
+% =====================================================================
+\section{결론}
+
+\subsection{한계}
+이번 프로젝트는 하나의 회사, 하나의 휴가 제도만을 다룬다. 회사마다 다른 근무 형태(교대 근무, 유연 근무제)나 여러 회사를 함께 지원하는 멀티테넌트 구조는 구현하지 않았다. 급여, 근태, 전자결재처럼 인사관리에서 휴가 관리와 맞물려 돌아가는 다른 업무도 이번 범위에서는 다루지 않았다.
+
+\subsection{개선 방향}
+발표 때 지도교수님께서 주신 피드백처럼, 휴가 관리는 중소기업 ERP가 공통으로 필요로 하는 여러 업무 중 하나일 뿐이다. 이번에 구현하며 확인한 트랜잭션 범위 설정, 행 잠금 순서로 교착 상태를 피하는 방법, 배제 제약조건과 트리거로 응용 프로그램과 데이터베이스 양쪽에서 업무 규칙을 이중으로 지키는 방식은 급여 정산이나 근태 관리, 재고 관리처럼 비슷한 성격(동시 요청, 수량·인원 제약, 마감 처리)을 가진 다른 업무에도 그대로 적용할 수 있는 패턴이다.
+
+6주라는 텀프로젝트 기간에 맞추기 위해 이번에는 휴가 관리 한 가지 업무로 범위를 의도적으로 제한했다. 앞으로는 이 설계를 바탕으로, 휴가 관리를 하나의 모듈로 두고 급여·근태·조직 관리 같은 업무를 플러그인 형태로 추가할 수 있는 중소기업용 ERP 플랫폼으로 확장할 계획이다. LeaveHub는 그 첫 모듈이자, 공통 트랜잭션·동시성 처리 구조를 검증하는 출발점이다.
+
+% =====================================================================
+\appendix
+\section{저장소와 시연 동영상}
+\begin{itemize}
+  \item 저장소: \url{https://github.com/ssolsh/LeaveHub}
+  \item 시연 동영상: 저장소의 \texttt{presentation/LeaveHub\_demo.mp4} (용량이 작아 저장소에 직접 포함)
+\end{itemize}
+
+\end{document}

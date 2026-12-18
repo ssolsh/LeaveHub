@@ -24,7 +24,8 @@
 | `frontend` | React + TypeScript 화면 |
 | `db` | `schema.sql` 테이블, `seed.sql` 초기 데이터, `check.sql` 일관성 점검, `perf.sql` 인덱스 비교 |
 | `scripts` | DB 초기화와 시연 스크립트 |
-| `docs` | 시나리오, 명세서, ERD, API 명세 |
+| `docs` | 시나리오, 명세서, ERD, API 명세, 최종 보고서(`LeaveHub_report.tex`/`.pdf`) |
+| `slides` | 발표자료 |
 
 ## 준비물
 
@@ -70,6 +71,23 @@ curl http://localhost:8080/v3/api-docs.yaml -o docs/LeaveHub_openapi.yaml
 ```
 
 **시연 계정:** 관리자 9001, 9002 / 직원 1001~1009, 2001~2012, 3001~3006, 4001~4003. 초기 비밀번호는 `db/seed.sql` 위쪽 주석에 있다.
+
+## 시연 상황별 실행
+
+백엔드를 `LEAVEHUB_DEMO=true`로 켠 상태에서 `LeaveHub` 폴더 기준으로 실행한다.
+
+| 상황 | 실행 |
+|---|---|
+| 정상 실행과 결과 검증 | 화면에서 직원 계정으로 반차 신청 → 관리자 계정으로 승인. 잔여 시간이 줄고 신청 내역·이력에 반영되는지 확인 |
+| 동시 트랜잭션 | `./scripts/demo-concurrent.sh dept` (부서 최소 근무 인원) 또는 `./scripts/demo-concurrent.sh balance` (잔여 초과 차감). 관리자 화면에서 대기 신청 두 건을 선택해 "동시 승인"을 눌러도 같다 |
+| 잘못된 입력 | `./scripts/demo-invalid.sh` — 주말·공휴일·지난 날짜·시간 중복·권한 위반을 모두 거부하는지 확인 |
+| 실행 중 중단(롤백) | `./scripts/demo-rollback.sh` — 잔여 차감 직후 강제 오류를 내고, 실행 전후 상태가 같은지 확인 |
+
+반복해서 실행하려면 `./scripts/reset.sh`로 DB를 초기 상태로 되돌린 뒤 다시 실행한다.
+
+## 시연 동영상
+
+`presentation/LeaveHub_demo.mp4` (저장소에 포함, 용량이 작아 별도 업로드 없이 바로 재생할 수 있다)
 
 ## 자동 테스트
 
